@@ -27,6 +27,7 @@ dialog{width:min(92vw,520px);padding:12px;border-radius:12px;border:1px solid va
 .glider input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:28px;height:28px;border-radius:50%;background:var(--aksent);border:2px solid var(--kort)}
 .glider input::-moz-range-thumb{pointer-events:auto;width:24px;height:24px;border-radius:50%;background:var(--aksent);border:2px solid var(--kort)}
 .glider button.verdi{border:0;padding:4px 0;margin:0;color:inherit;text-align:left}
+.rad{display:flex;gap:6px;align-items:stretch}.rad button{flex:1;padding:8px 4px;font-size:.85rem}.rad button.slett{margin-left:auto;border-color:#c0392b;color:#c0392b}
 #status{min-height:1.4em;white-space:pre-line}
 small{opacity:.75}
 </style>
@@ -41,9 +42,7 @@ small{opacity:.75}
 <div id="varsler"></div>
 <button id="nytt">+ Nytt varsel</button>
 
-<h2>Hvilke dager ønsker jeg å bli varslet?</h2>
 <div class="kort">
-  <div class="valg" id="dager"></div>
   <label>Hvor mange dager frem skal jeg varsles? <input type="number" id="dagerFrem" min="1" max="8"></label>
 </div>
 

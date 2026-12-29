@@ -90,6 +90,18 @@ $('bruk').onclick=()=>{
   $('kartvindu').close();
 };
 
+const kopi=x=>JSON.parse(JSON.stringify(x));
+function klargjor(c){
+  // eldre innstillinger hadde felles dagvalg; hvert varsel får sitt eget, og en fast id
+  for(const r of c.varsler){
+    r.dager??=[...(c.varseldager??[0,1,2,3,4,5,6])];
+    r.id??=Math.random().toString(36).slice(2,10);
+  }
+  delete c.varseldager;
+  return c;
+}
+let lagret=kopi(klargjor(cfg));  // slik det sist ble lagret
+
 function tegn(apen){
   $('varsler').replaceChildren(...cfg.varsler.map((r,nr)=>{
     const tittel=el('summary',{},r.navn+(r.aktiv?'':' (av)'));
@@ -111,13 +123,13 @@ function tegn(apen){
       el('div',{className:'to'},felt('Fra klokken',r.fra,'number',v=>r.fra=v),felt('Til klokken',r.til,'number',v=>r.til=v)),
       el('p',{},el('small',{},'Dra håndtakene. Helt ute på kanten betyr ingen grense.')),
       ...SKALAER.map(x=>glider(r.krav,...x)),
-      el('button',{textContent:'Slett varselet',onclick:()=>{if(confirm('Slette '+r.navn+'?')){cfg.varsler.splice(nr,1);tegn()}}}));
+      el('label',{},'Hvilke dager ønsker jeg å bli varslet?'),
+      el('div',{className:'valg'},...UKE.map((n,i)=>hake(n,r.dager.includes(i),v=>
+        r.dager=v?[...r.dager,i]:r.dager.filter(x=>x!==i)))),
+      knapperad(r,nr));
     r.sted={...r.sted};
     return d;
   }));
-  cfg.varseldager??=[0,1,2,3,4,5,6];
-  $('dager').replaceChildren(...UKE.map((n,i)=>hake(n,cfg.varseldager.includes(i),v=>
-    cfg.varseldager=v?[...cfg.varseldager,i]:cfg.varseldager.filter(x=>x!==i))));
   $('dagerFrem').value=cfg.dagerFrem;
 }
 
@@ -132,9 +144,8 @@ $('sjekk').onclick=async()=>{
   const lager={}, linjer=[], idag=DEL.format(new Date()).slice(0,10);
   for(let i=1;i<=cfg.dagerFrem;i++){
     const t=new Date(Date.parse(idag)+i*864e5), dag=t.toISOString().slice(0,10), uke=(t.getUTCDay()+6)%7;
-    if(!cfg.varseldager.includes(uke)) continue;
     for(const r of cfg.varsler){
-      if(!r.aktiv||r.sted.lat==null||r.sted.lon==null) continue;
+      if(!r.aktiv||r.sted.lat==null||r.sted.lon==null||!r.dager.includes(uke)) continue;
       const url=`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${r.sted.lat.toFixed(4)}&lon=${r.sted.lon.toFixed(4)}`;
       try{
         lager[url]??=fetch(url).then(s=>{if(!s.ok)throw Error(s.status);return s.json()}).then(j=>perioder(j.properties.timeseries));
@@ -159,19 +170,44 @@ const fra64=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\n/g,'')
 
 async function hentFraGithub(){
   try{
-    const f=await github('GET'); sha=f.sha; cfg=JSON.parse(fra64(f.content));
+    const f=await github('GET'); sha=f.sha; cfg=klargjor(JSON.parse(fra64(f.content))); lagret=kopi(cfg);
     skriv('cfg',cfg); tegn(); status('Innstillingene er hentet.');
   }catch(e){status(e.kode===404?'Fant ikke varsler.json. Trykk «Lagre» for å opprette den (sjekk også repo-navnet).':'Kunne ikke hente: '+e.message)}
 }
 $('koble').onclick=()=>{skriv('gh',{repo:$('repo').value,token:$('token').value});hentFraGithub()};
-$('lagre').onclick=async()=>{
-  skriv('cfg',cfg);
-  if(!$('token').value) return status('Lagret på telefonen. Koble til GitHub for å få varsler.');
+// Lagrer på telefonen og på GitHub. Svarer med en melding til brukeren.
+async function lagre(data){
+  lagret=kopi(data); skriv('cfg',lagret);
+  if(!$('token').value) return 'Lagret på telefonen. Koble til GitHub for å få varsler.';
   try{
-    const svar=await github('PUT',{message:'Oppdatert fra appen',content:til64(JSON.stringify(cfg,null,2)),...(sha&&{sha})});
-    sha=svar.content.sha; status('Lagret. Varslene bruker de nye innstillingene.');
-  }catch(e){status('Kunne ikke lagre: '+e.message+(e.kode===409||e.kode===422?'. Trykk «Koble til og hent» og prøv igjen.':''))}
-};
+    const svar=await github('PUT',{message:'Oppdatert fra appen',content:til64(JSON.stringify(lagret,null,2)),...(sha&&{sha})});
+    sha=svar.content.sha; return 'Lagret. Varslene bruker de nye innstillingene.';
+  }catch(e){return 'Kunne ikke lagre på GitHub: '+e.message+(e.kode===409||e.kode===422?'. Trykk «Koble til og hent» og prøv igjen.':'')}
+}
+$('lagre').onclick=async()=>status(await lagre(cfg));
+
+function knapperad(r,nr){
+  const melding=el('p',{role:'status'});
+  const finn=()=>lagret.varsler.findIndex(x=>x.id===r.id);
+  const lagreEtt=el('button',{textContent:'Lagre',onclick:async()=>{
+    // bare dette varselet lagres; ulagrede endringer i andre varsler holdes utenfor
+    const data=kopi(lagret), i=finn();
+    if(i<0) data.varsler.push(kopi(r)); else data.varsler[i]=kopi(r);
+    melding.textContent='Lagrer …';
+    melding.textContent=await lagre(data);
+  }});
+  const angre=el('button',{textContent:'Tilbakestill',onclick:()=>{
+    const i=finn();
+    if(i<0){melding.textContent='Varselet er ikke lagret ennå, så det er ingenting å gå tilbake til.';return}
+    cfg.varsler[nr]=kopi(lagret.varsler[i]); tegn(nr);
+  }});
+  const slett=el('button',{textContent:'Slett',className:'slett',onclick:async()=>{
+    if(!confirm('Slette '+r.navn+'?')) return;
+    const i=finn(); cfg.varsler.splice(nr,1); tegn();
+    if(i>=0){const data=kopi(lagret); data.varsler.splice(i,1); status(await lagre(data))}
+  }});
+  return el('div',{},el('div',{className:'rad'},lagreEtt,angre,slett),melding);
+}
 const gh=les('gh');
 tegn();
 if(gh){$('repo').value=gh.repo;$('token').value=gh.token;hentFraGithub()}
